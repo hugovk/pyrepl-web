@@ -36,4 +36,4 @@ const server = Bun.serve({
   },
 });
 
-console.log(`http://localhost:${server.port}`);
+console.info(`http://localhost:${server.port}`);

@@ -39,12 +39,12 @@ declare global {
     pyreplThemes?: Record<string, PyreplTheme>;
   }
   // Globals exposed to Python via Pyodide
-  var term: Terminal;
-  var pyreplTheme: string;
-  var pyreplInfo: string;
-  var pyreplStartupScript: string | undefined;
-  var pyreplReadonly: boolean;
-  var browserConsole: any;
+  let term: Terminal;
+  let pyreplTheme: string;
+  let pyreplInfo: string;
+  let pyreplStartupScript: string | undefined;
+  let pyreplReadonly: boolean;
+  let browserConsole: any;
 }
 
 let pyodidePromise: Promise<PyodideInterface> | null = null;
@@ -144,11 +144,11 @@ function parseConfig(container: HTMLElement): PyreplConfig {
     }
   } else {
     themeName = container.dataset.theme || defaultTheme;
-    theme = window.pyreplThemes?.[themeName]
+    theme = globalThis.pyreplThemes?.[themeName]
       || builtinThemes[themeName]
       || builtinThemes[defaultTheme]!;
 
-    if (!window.pyreplThemes?.[themeName] && !builtinThemes[themeName]) {
+    if (!globalThis.pyreplThemes?.[themeName] && !builtinThemes[themeName]) {
       console.warn(`pyrepl-web: unknown theme "${themeName}", falling back to default`);
       themeName = defaultTheme;
     }
@@ -178,12 +178,14 @@ function getPyodide(): Promise<PyodideInterface> {
             indexURL: "https://cdn.jsdelivr.net/pyodide/v0.29.1/full/",
             stdout: (text) => {
                 if (currentOutput) {
-                    currentOutput.write(text + "\r\n");
+                    currentOutput.write(`${text}\r
+`);
                 }
             },
             stderr: (text) => {
                 if (currentOutput) {
-                    currentOutput.write(text + "\r\n");
+                    currentOutput.write(`${text}\r
+`);
                 }
             },
         });
@@ -418,7 +420,8 @@ async function createRepl(container: HTMLElement) {
             for (let i = 0; i < buffer.length; i++) {
                 const line = buffer.getLine(i);
                 if (line) {
-                    text += line.translateToString(true) + '\n';
+                    text += `${line.translateToString(true)}
+`;
                 }
             }
             navigator.clipboard.writeText(text.trimEnd());

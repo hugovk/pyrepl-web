@@ -5,3 +5,7 @@ repos:
       - id: ruff-check
         args: [--fix]
       - id: ruff-format
+  - repo: https://github.com/codingjoe/esupgrade
+    rev: 2025.14.3
+    hooks:
+      - id: esupgrade

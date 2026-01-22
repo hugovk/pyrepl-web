@@ -30,7 +30,7 @@ const result = await Bun.build({
 });
 
 if (result.success) {
-  console.log("Built dist/pyrepl.js");
+  console.info("Built dist/pyrepl.js");
 } else {
   console.error("Build failed:", result.logs);
 }
