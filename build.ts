@@ -14,8 +14,8 @@ const tsSource = readFileSync("src/embed.ts", "utf-8");
 const inlinedSource =
   `import { CONSOLE_PY } from './console-code';\n` +
   tsSource.replace(
-    /const consoleCode = await fetch\('\/python\/console\.py'\)\.then\(r => r\.text\(\)\);/,
-    `const consoleCode = CONSOLE_PY;`,
+    /fetch\("\/python\/console\.py"\)\.then\(\(r\) => r\.text\(\)\)/,
+    'Promise.resolve(CONSOLE_PY)',
   );
 
 // Write temporary file

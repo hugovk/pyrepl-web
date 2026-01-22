@@ -43,6 +43,7 @@ declare global {
   var pyreplTheme: string;
   var pyreplInfo: string;
   var pyreplStartupScript: string | undefined;
+  var pyreplShowStartupCode: boolean;
   var pyreplReadonly: boolean;
   var currentBrowserConsole: any;
 }
@@ -109,6 +110,27 @@ const builtinThemes: Record<string, PyreplTheme> = {
 
 const defaultTheme = 'catppuccin-mocha';
 
+// Parse pycon-style code blocks, extracting only input lines (>>> and ...)
+function parsePyconCode(text: string): string {
+  const lines = text.split('\n');
+  const inputLines: string[] = [];
+
+  for (const line of lines) {
+    if (line.startsWith('>>> ')) {
+      inputLines.push(line.slice(4));
+    } else if (line.startsWith('... ')) {
+      inputLines.push(line.slice(4));
+    } else if (line === '>>>') {
+      inputLines.push('');
+    } else if (line === '...') {
+      inputLines.push('');
+    }
+    // Lines without >>> or ... prefix are output, skip them
+  }
+
+  return inputLines.join('\n');
+}
+
 // SVG icons for header buttons
 const icons = {
   copy: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>`,
@@ -125,6 +147,7 @@ interface PyreplConfig {
   packages: string[];
   src: string | null;
   readonly: boolean;
+  code: string | null;  // Code extracted from Sphinx code block
 }
 
 // Parse all configuration from container data attributes
@@ -161,6 +184,27 @@ function parseConfig(container: HTMLElement): PyreplConfig {
     ? packagesAttr.split(',').map(p => p.trim()).filter(Boolean)
     : [];
 
+  // Extract code from Sphinx code block (highlight-python or highlight-pycon with <pre>)
+  let code: string | null = null;
+  const isPythonHighlight = container.classList.contains('highlight-python');
+  const isPyconHighlight = container.classList.contains('highlight-pycon');
+
+  if (isPythonHighlight || isPyconHighlight) {
+    const preEl = container.querySelector('pre');
+    if (preEl) {
+      let rawCode = preEl.textContent?.trim() || null;
+
+      // For pycon blocks, extract only input lines (>>> and ...)
+      if (isPyconHighlight && rawCode) {
+        rawCode = parsePyconCode(rawCode);
+      }
+
+      code = rawCode;
+      // Clear the container since we'll replace with terminal
+      container.innerHTML = '';
+    }
+  }
+
   return {
     theme,
     themeName,
@@ -170,6 +214,7 @@ function parseConfig(container: HTMLElement): PyreplConfig {
     packages,
     src: container.dataset.src || null,
     readonly: container.dataset.readonly === 'true',
+    code,
   };
 }
 
@@ -387,18 +432,23 @@ async function createRepl(container: HTMLElement, term: Terminal, config: Pyrepl
     globalThis.pyreplInfo = infoLine;
     globalThis.pyreplReadonly = config.readonly;
 
-    // Pre-fetch startup script if specified (before starting REPL)
+    // Set startup script: data-src (fetch) takes priority, then extracted code
+    // Show with prompts only for Sphinx code blocks (config.code), not data-src
     if (config.src) {
         try {
             const response = await fetch(config.src);
             if (response.ok) {
                 globalThis.pyreplStartupScript = await response.text();
+                globalThis.pyreplShowStartupCode = false;
             } else {
                 console.warn(`pyrepl-web: failed to fetch script from ${config.src}`);
             }
         } catch (e) {
             console.warn(`pyrepl-web: error fetching script from ${config.src}`, e);
         }
+    } else if (config.code) {
+        globalThis.pyreplStartupScript = config.code;
+        globalThis.pyreplShowStartupCode = true;
     }
 
     // Load and start the Python REPL
@@ -406,7 +456,7 @@ async function createRepl(container: HTMLElement, term: Terminal, config: Pyrepl
     pyodide.runPython(consoleCode);
     pyodide.runPythonAsync("await start_repl()");
 
-    // Wait for Python to set currentBrowserConsole
+    // Wait for Python to signal setup is complete (after micropip install)
     while (!(globalThis as any).currentBrowserConsole) {
       await new Promise((resolve) => setTimeout(resolve, 10));
     }

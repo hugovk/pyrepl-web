@@ -116,12 +116,10 @@ async def start_repl():
 
     # Capture startup script before JS moves to next REPL and overwrites it
     startup_script = getattr(js, "pyreplStartupScript", None)
+    show_startup_code = getattr(js, "pyreplShowStartupCode", False)
     theme_name = getattr(js, "pyreplTheme", "catppuccin-mocha")
     info_line = getattr(js, "pyreplInfo", "Python 3.13 (Pyodide)")
     readonly = getattr(js, "pyreplReadonly", False)
-
-    # Expose to JS so it can send input (signals JS can proceed to next REPL)
-    js.currentBrowserConsole = browser_console
 
     import micropip
     import rlcompleter
@@ -191,21 +189,44 @@ async def start_repl():
     }
     completer = rlcompleter.Completer(repl_globals)
 
-    # Run startup script if one was provided (silently, just to populate namespace)
+    # Run startup script if one was provided
     if startup_script:
-        try:
-            # Temporarily suppress stdout/stderr during startup
-            old_stdout, old_stderr = sys.stdout, sys.stderr
-            sys.stdout = sys.stderr = type(
-                "null", (), {"write": lambda s, x: None, "flush": lambda s: None}
-            )()
-            exec(startup_script, repl_globals)
-            sys.stdout, sys.stderr = old_stdout, old_stderr
-        except Exception as e:
-            sys.stdout, sys.stderr = old_stdout, old_stderr
-            browser_console.term.write(
-                f"\x1b[31mStartup script error - {type(e).__name__}: {e}\x1b[0m\r\n"
-            )
+        if show_startup_code:
+            # Display each line with prompts (for Sphinx code blocks)
+            script_lines = startup_script.split("\n")
+            accumulated = []
+            for line in script_lines:
+                accumulated.append(line)
+                source = "\n".join(accumulated)
+                try:
+                    code = compile_command(source, "<startup>", "single")
+                    if code is None:
+                        # Incomplete - show with continuation prompt
+                        prompt = PS1 if len(accumulated) == 1 else PS2
+                        browser_console.term.write(prompt + syntax_highlight(line) + "\r\n")
+                    else:
+                        # Complete statement - show and execute
+                        prompt = PS1 if len(accumulated) == 1 else PS2
+                        browser_console.term.write(prompt + syntax_highlight(line) + "\r\n")
+                        try:
+                            exec_with_redirect(code, repl_globals)
+                        except Exception as e:
+                            browser_console.term.write(
+                                f"\x1b[31m{type(e).__name__}: {e}\x1b[0m\r\n"
+                            )
+                        accumulated = []
+                except SyntaxError as e:
+                    browser_console.term.write(PS1 + syntax_highlight(line) + "\r\n")
+                    browser_console.term.write(f"\x1b[31mSyntaxError: {e}\x1b[0m\r\n")
+                    accumulated = []
+        else:
+            # Run silently (for regular divs with data-src)
+            try:
+                exec(startup_script, repl_globals)
+            except Exception as e:
+                browser_console.term.write(
+                    f"\x1b[31mStartup error: {type(e).__name__}: {e}\x1b[0m\r\n"
+                )
 
     def get_completions(text):
         """Get all completions for the given text."""
@@ -223,6 +244,9 @@ async def start_repl():
         """Extract the word to complete from the end of the line."""
         match = re.search(r"[\w.]*$", line)
         return match.group(0) if match else ""
+
+    # Signal to JS that setup is complete (after micropip install, before REPL loop)
+    js.currentBrowserConsole = browser_console
 
     # In readonly mode, don't show prompt or accept input
     if readonly:
